@@ -1,0 +1,86 @@
+name: Test
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  CGO_ENABLED: "0"
+  GOWORK: "off"
+  GOTOOLCHAIN: local
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: ["1.26.x", stable]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go mod verify
+      - run: go mod tidy -diff
+      - name: Check formatting
+        run: |
+          files=$(gofmt -l .)
+          if [[ -n "$files" ]]; then
+            echo "$files"
+            exit 1
+          fi
+      - run: go test -coverprofile=coverage.out ./...
+      - run: go tool cover -func=coverage.out >> "$GITHUB_STEP_SUMMARY"
+      - run: go vet -tags 'integration libseccomp' ./...
+      - run: go generate . && git diff --exit-code -- tables_linux.go
+      - run: go test -race ./...
+        if: matrix.go == 'stable'
+        env:
+          CGO_ENABLED: "1"
+      - run: go test -run '^$' -fuzz '^FuzzPolicy$' -fuzztime=20s .
+        if: matrix.go == 'stable'
+      - run: go test -run '^$' -fuzz '^FuzzInvalidCondition$' -fuzztime=10s .
+        if: matrix.go == 'stable'
+
+  kernel:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: "386"
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go test -tags integration -count=1 .
+        env:
+          GOARCH: ${{ matrix.arch }}
+
+  cross:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: GOARCH=arm go test -c -tags integration -o "$RUNNER_TEMP/arm.test" .
+      - run: GOARCH=arm64 go test -c -tags integration -o "$RUNNER_TEMP/arm64.test" .
+      - run: sudo apt-get update && sudo apt-get install -y qemu-user
+      - run: GOARCH=arm go test -exec qemu-arm .
+      # A host with ENOSYS != 38 catches accidental use of host errno values.
+      - run: GOARCH=mips64 go test -exec qemu-mips64 -run '^TestAMD64X32Errno$' .
+
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y libseccomp2 python3
+      - run: go test -tags libseccomp -count=1 .
+      - run: go test -tags libseccomp -run '^$' -fuzz '^FuzzLibseccomp$' -fuzztime=30s -parallel=2 .
