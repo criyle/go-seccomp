@@ -57,6 +57,10 @@ See the [executable examples](example_linux_test.go).
   and combining a conditional and unconditional match for the same syscall
   within a group are errors. Repeated unconditional names are accepted
   and consume additional instructions.
+- To allow several values of one argument, put separate `Equal` rules for
+  the same syscall in one group. If each rule tests only that argument
+  with the same width and upper word, the compiler loads each word once.
+  It preserves the order of groups and never combines distinct actions.
 - Actions are `Allow()`, `Errno(syscall.Errno)`, `Trace(uint16)`, `Trap()`,
   `Log()`, `KillThread()` and `KillProcess()`. The default takes the same
   actions. Validation happens during compilation. Missing actions and
@@ -97,14 +101,16 @@ mode needs a filter targeting its own ABI.
   have additional x86 ABI behavior described in
   [seccomp(2)](https://man7.org/linux/man-pages/man2/seccomp.2.html).
   The filter returns kill-process for a foreign audit architecture even
-  when the default is allow. AMD64 rejects the x32 bit with ENOSYS.
+  when the default is allow. AMD64 rejects the x32 bit with ENOSYS
+  before evaluating the policy, even with a kill-process default.
 - A name identifies one syscall number. The compiler does not expand
   multiplexed calls such as i386 `socketcall` into individual operations.
   Review the entry points used by your target runtime.
 - Conditions compare raw argument words. Choose widths according to the
   syscall ABI. A pointer comparison tests the address only. Filters
   cannot inspect pointed-to paths or buffers.
-- Compilation rejects programs over 4096 instructions. It does not probe
+- Compilation reserves room for the final return and rejects oversized
+  groups as soon as they exceed the 4096-instruction budget. It does not probe
   kernel support for [actions](https://docs.kernel.org/userspace-api/seccomp_filter.html)
   or check the cumulative limit for stacked filters. Verify installation
   and thread synchronization before starting the workload.

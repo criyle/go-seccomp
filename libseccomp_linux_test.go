@@ -137,6 +137,23 @@ func TestLibseccompComparisons(t *testing.T) {
 	}
 }
 
+func TestLibseccompEqualityLists(t *testing.T) {
+	g := Group{Action: Errno(syscall.EACCES)}
+	for _, v := range []uint64{1, 7, 0x802c542a, 0xffffffff} {
+		g.Rules = append(g.Rules,
+			Rule{Name: "read", All: []Condition{{Index: 1, Op: Equal, Low32: true, Value: v}}},
+			Rule{Name: "write", All: []Condition{{Index: 1, Op: Equal, Value: 3<<32 | v}}},
+		)
+	}
+	check := compareReference(t, Policy{Default: Allow(), Groups: []Group{g}})
+	for _, hi := range []uint64{0, 3, 0xffffffff} {
+		for _, lo := range []uint64{0, 1, 7, 8, 0x802c542a, 0xffffffff} {
+			check("read", 0, hi<<32|lo)
+			check("write", 0, hi<<32|lo)
+		}
+	}
+}
+
 // Exercise the two shapes in libseccomp's 05-sim-long_jumps.
 func TestLibseccompLongJumps(t *testing.T) {
 	a, _ := Native()

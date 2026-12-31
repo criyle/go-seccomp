@@ -51,9 +51,11 @@ func TestTime64Tables(t *testing.T) {
 
 func TestAMD64X32Errno(t *testing.T) {
 	// The host's ENOSYS differs on MIPS. Use the target's numeric ABI here.
-	vm := compileVM(t, Policy{Default: Allow()}, AMD64)
-	if got := run(t, vm, AMD64, 1<<30); got != unix.SECCOMP_RET_ERRNO|38 {
-		t.Fatalf("AMD64 x32 return = %#x, want errno 38", got)
+	for _, action := range []Action{Allow(), KillProcess()} {
+		vm := compileVM(t, Policy{Default: action}, AMD64)
+		if got := run(t, vm, AMD64, 1<<30); got != unix.SECCOMP_RET_ERRNO|38 {
+			t.Fatalf("default %v: AMD64 x32 return = %#x, want errno 38", action, got)
+		}
 	}
 }
 

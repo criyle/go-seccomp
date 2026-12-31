@@ -53,6 +53,10 @@ func TestKernelFilter(t *testing.T) {
 	for i := range all {
 		all[i] = Condition{Op: Equal, Value: 0}
 	}
+	// Exercise a constant and a high-word-only condition in the kernel.
+	// Both hold for the zero argument used by the matching calls.
+	all[1] = Condition{Op: BitsNotSet}
+	all[2] = Condition{Op: MaskedEqual, Mask: 3 << 32}
 	a, e := Native()
 	if e != nil {
 		t.Fatal(e)

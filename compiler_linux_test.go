@@ -208,3 +208,37 @@ func packet(a Arch, nr uint32, args ...uint64) []byte {
 	}
 	return data
 }
+
+func TestMaskedWords(t *testing.T) {
+	for _, op := range []Op{MaskedEqual, BitsSet, BitsNotSet} {
+		for _, mask := range []uint64{0, 3, 3 << 32, 0xffffffff00000000} {
+			c := Condition{Op: op, Index: 5, Value: mask}
+			if op == MaskedEqual {
+				c.Mask = mask
+				c.Value &= 1<<32 | 1
+			}
+			p := Policy{Default: KillProcess(), Groups: []Group{{Action: Allow(), Rules: []Rule{{Name: "read", All: []Condition{c}}}}}}
+			f, err := p.CompileFor(AMD64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Prologue, dispatch and fallback cost eight instructions.
+			want := 11 // one load, comparison and return
+			if mask == 0 {
+				want = 9
+			} else if op == MaskedEqual && mask != 0xffffffff00000000 {
+				want++
+			}
+			if len(f) != want {
+				t.Errorf("%+v: %d instructions, want %d", c, len(f), want)
+			}
+			vm := filterVM(t, f)
+			for _, x := range []uint64{0, 1, 2, 1 << 32, 2 << 32, 1<<32 | 2, ^uint64(0)} {
+				got := run(t, vm, AMD64, 0, 0, 0, 0, 0, 0, x)
+				if (got == unix.SECCOMP_RET_ALLOW) != matches(c, x) {
+					t.Errorf("%+v input %#x returned %#x", c, x, got)
+				}
+			}
+		}
+	}
+}
